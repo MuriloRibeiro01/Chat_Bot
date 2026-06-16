@@ -1,207 +1,300 @@
-# 🤖 Chatinho com Keras e NLTK
+# Chatinho - Chatbot de Tarefas com Keras, NLTK e Busca Semantica
 
-Projeto acadêmico de um chatbot baseado em classificação de intenções, utilizando uma rede neural treinada com o framework **Keras** e pré-processamento de linguagem natural com **NLTK**.
+Projeto academico de um chatbot em Python para gerenciamento de tarefas pelo terminal.
+O sistema identifica a intencao do usuario com uma rede neural treinada em Keras/TensorFlow
+e tambem usa embeddings para buscar tarefas por significado, nao apenas por palavras exatas.
 
----
+## Indice
 
-## 📋 Índice
+- [Visao geral](#visao-geral)
+- [Funcionalidades](#funcionalidades)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Como funciona](#como-funciona)
+- [Instalacao](#instalacao)
+- [Como usar](#como-usar)
+- [Como adicionar novas intencoes](#como-adicionar-novas-intencoes)
+- [Formato das tarefas](#formato-das-tarefas)
+- [Detalhes tecnicos](#detalhes-tecnicos)
+- [Pontos de atencao](#pontos-de-atencao)
 
-- [Visão Geral](#visão-geral)
-- [Estrutura do Projeto](#estrutura-do-projeto)
-- [Como Funciona](#como-funciona)
-- [Instalação](#instalação)
-- [Como Usar](#como-usar)
-- [Como Adicionar Novas Intenções](#como-adicionar-novas-intenções)
-- [Detalhes Técnicos](#detalhes-técnicos)
-- [Dependências](#dependências)
+## Visao geral
 
----
+O Chatinho e um assistente simples de tarefas. O usuario conversa com ele pelo terminal,
+e o bot interpreta mensagens como:
 
-## Visão Geral
-
-O chatbot funciona em duas fases bem separadas:
-
-- **Fase de Treino:** o modelo aprende com os exemplos definidos manualmente e é salvo em disco.
-- **Fase de Uso:** o modelo salvo é carregado e utilizado para responder ao usuário em tempo real.
-
-A abordagem central é a **classificação de intenções**: dado um texto do usuário, a rede neural identifica *qual é a intenção* por trás da mensagem e retorna uma resposta adequada.
-
----
-
-## Estrutura do Projeto
-
+```text
+adicionar tarefa estudar python
+listar tarefas
+concluir tarefa
+remover tarefa
+tarefas relacionadas a IA
 ```
+
+O projeto funciona em duas partes principais:
+
+- **Classificacao de intencoes:** identifica o que o usuario quer fazer.
+- **Busca semantica:** encontra tarefas relacionadas ao significado da frase digitada.
+
+Com isso, o chatbot consegue responder mensagens comuns, gerenciar tarefas e encontrar
+tarefas parecidas com uma busca em linguagem natural.
+
+## Funcionalidades
+
+- Responder saudacoes, agradecimentos e perguntas sobre o proprio bot.
+- Criar tarefas.
+- Listar tarefas cadastradas.
+- Marcar tarefas como concluidas.
+- Deletar tarefas.
+- Buscar tarefas semelhantes por tema.
+- Guardar um contexto simples da conversa, como historico recente e ultimas tarefas.
+- Resolver referencias simples como "primeira", "segunda", "terceira" e "ultima".
+
+## Estrutura do projeto
+
+```text
 chatbot/
-├── intencoes.json   # Dados de treino: padrões e respostas por intenção
-├── treinar.py       # Pré-processamento + definição + treino da rede neural
-├── chatbot.py       # Interface de conversa (usa o modelo já treinado)
-├── modelo.keras     # Modelo salvo após o treino (gerado automaticamente)
-├── palavras.pkl     # Vocabulário salvo após o treino (gerado automaticamente)
-└── classes.pkl      # Lista de intenções salva após o treino (gerado automaticamente)
+|-- chatbot.py          # Arquivo principal: inicia o bot e processa mensagens
+|-- treinar.py          # Treina o modelo de classificacao de intencoes
+|-- intencoes.json      # Frases de exemplo, tags de intencao e respostas
+|-- tarefas.json        # Base local das tarefas cadastradas
+|-- tasks.py            # Funcoes auxiliares para carregar e salvar tarefas
+|-- context.py          # Dicionario de contexto da conversa
+|-- embeddings.py       # Gera embeddings com Sentence Transformers
+|-- semantic_search.py  # Busca tarefas semelhantes usando similaridade de cosseno
+|-- modelo.keras        # Modelo treinado salvo
+|-- palavras.pkl        # Vocabulario gerado no treinamento
+|-- classes.pkl         # Classes/intencoes geradas no treinamento
+`-- requirements.txt    # Dependencias do projeto
 ```
 
-> Os arquivos `.keras` e `.pkl` são gerados automaticamente ao rodar `treinar.py`. Não é necessário criá-los manualmente.
+Os arquivos `modelo.keras`, `palavras.pkl` e `classes.pkl` sao gerados pelo treinamento.
+O arquivo `tarefas.json` funciona como uma base de dados local simples.
 
----
+## Como funciona
 
-## Como Funciona
+### 1. Cadastro das intencoes
 
-### 1. Dados de Treino (`intencoes.json`)
+As intencoes ficam em `chatbot/intencoes.json`. Cada intencao possui:
 
-Cada **intenção** representa um tipo de mensagem que o usuário pode enviar. Para cada intenção, são definidos:
+- `tag`: nome da intencao, como `criar_tarefa` ou `listar_tarefas`.
+- `padroes`: exemplos de frases que o usuario pode digitar.
+- `respostas`: respostas possiveis do bot, quando a intencao e apenas conversacional.
 
-- **`tag`**: nome identificador da intenção (ex: `"saudacao"`)
-- **`padroes`**: exemplos de frases que o usuário poderia digitar
-- **`respostas`**: possíveis respostas que o bot pode dar
+Exemplos de intencoes existentes:
 
-Quanto mais variações de padrões forem fornecidas, melhor o modelo aprende a reconhecer aquela intenção.
+- `saudacao`
+- `despedidas`
+- `agradecimentos`
+- `apresentacao`
+- `capacidades`
+- `criar_tarefa`
+- `listar_tarefas`
+- `concluir_tarefa`
+- `deletar_tarefa`
+- `buscar_tarefas_semelhantes`
 
-### 2. Pré-processamento (`treinar.py`)
+### 2. Treinamento do modelo
 
-Antes de treinar a rede, o texto precisa ser convertido em números. Isso é feito em etapas:
+O arquivo `treinar.py` le o `intencoes.json`, processa as frases e treina uma rede neural.
 
-**a) Tokenização:** cada frase é quebrada em palavras individuais.
+O pre-processamento segue este fluxo:
 
+1. Converte o texto para minusculo.
+2. Divide a frase em tokens com NLTK.
+3. Aplica stemming com `RSLPStemmer`, adequado para portugues.
+4. Cria uma representacao Bag of Words.
+5. Cria o vetor de saida com a intencao correta.
+
+A rede neural usada e uma MLP simples:
+
+| Camada | Configuracao |
+|---|---|
+| Entrada | `Dense(64, activation="relu")` |
+| Regularizacao | `Dropout(0.5)` |
+| Oculta | `Dense(32, activation="relu")` |
+| Regularizacao | `Dropout(0.5)` |
+| Saida | `Dense(len(classes), activation="softmax")` |
+
+O modelo usa `adam` como otimizador e `categorical_crossentropy` como funcao de perda.
+Ao final, sao salvos:
+
+- `modelo.keras`
+- `palavras.pkl`
+- `classes.pkl`
+
+### 3. Execucao do chatbot
+
+O arquivo `chatbot.py` carrega o modelo treinado, o vocabulario e as classes.
+Depois inicia um loop no terminal:
+
+1. O usuario digita uma mensagem.
+2. O bot aplica o mesmo pre-processamento usado no treinamento.
+3. O modelo calcula a probabilidade de cada intencao.
+4. A intencao com maior probabilidade e selecionada.
+5. Se a confianca for menor que `0.7`, o bot pede para o usuario explicar novamente.
+6. Se a intencao for reconhecida, o bot executa a funcao correspondente.
+
+As intencoes de tarefa sao ligadas a funcoes pelo dicionario `TASK_HANDLERS`:
+
+```python
+TASK_HANDLERS = {
+    "criar_tarefa": cmd_criar_tarefa,
+    "listar_tarefas": lambda _: cmd_listar_tarefas(),
+    "concluir_tarefa": lambda _: cmd_concluir_tarefa(),
+    "deletar_tarefa": lambda _: cmd_deletar_tarefa(),
+    "buscar_tarefas_semelhantes": cmd_busca_semantica,
+}
 ```
-"Bom dia!" → ["Bom", "dia", "!"]
+
+### 4. Busca semantica
+
+A busca semantica usa o modelo:
+
+```text
+sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 ```
 
-**b) Stemming:** palavras são reduzidas ao seu radical, para que variações sejam tratadas como a mesma coisa.
+Quando uma tarefa e criada, o nome da tarefa vira um vetor numerico, chamado embedding.
+Esse vetor e salvo junto com a tarefa em `tarefas.json`.
 
-```
-"correndo", "correu", "correr" → "corr"
-```
+Quando o usuario pede algo como:
 
-**c) Bag of Words:** cada frase é convertida em um vetor binário. O vetor tem o tamanho do vocabulário total, com `1` nas posições das palavras que aparecem na frase e `0` nas demais.
-
-```
-Vocabulário: ["bom", "dia", "oi", "tchau"]
-"Bom dia"  → [1, 1, 0, 0]
-"Oi"       → [0, 0, 1, 0]
+```text
+tarefas relacionadas a python
 ```
 
-Esse vetor é a **entrada (X)** da rede neural. A **saída (y)** é um vetor *one-hot* indicando a intenção correta.
+o sistema tambem transforma essa frase em embedding e compara com os embeddings das tarefas
+salvas. A comparacao e feita com similaridade de cosseno, usando `scikit-learn`.
 
-### 3. Arquitetura da Rede Neural (`treinar.py`)
+A funcao `buscar_tarefas_semelhantes` retorna ate 3 resultados com similaridade maior ou
+igual a `0.55`.
 
-A rede é do tipo **Sequential** com as seguintes camadas:
+## Instalacao
 
-| Camada | Tipo | Função |
-|---|---|---|
-| Entrada | `Dense` + ReLU | Aprende padrões nos vetores de entrada |
-| `Dropout` | Regularização | Evita que o modelo decore os dados de treino |
-| Oculta | `Dense` + ReLU | Aprofunda o aprendizado de padrões |
-| `Dropout` | Regularização | Mesma função da anterior |
-| Saída | `Dense` + Softmax | Retorna a probabilidade de cada intenção |
+Entre na pasta do chatbot:
 
-A função de perda usada é `categorical_crossentropy`, adequada para classificação com múltiplas classes. O otimizador é `adam`.
-
-### 4. Inferência (`chatbot.py`)
-
-Quando o usuário digita uma mensagem, o chatbot:
-
-1. Aplica o mesmo pré-processamento do treino (tokenização + stemming + bag of words)
-2. Passa o vetor pelo `modelo.predict()`
-3. Identifica a intenção com maior probabilidade
-4. Verifica se a confiança é suficiente (threshold de 0.7)
-5. Retorna uma resposta aleatória daquela intenção
-
-> ⚠️ O pré-processamento no `chatbot.py` deve ser **idêntico** ao do `treinar.py`. Qualquer diferença gera vetores incompatíveis e respostas erradas.
-
----
-
-## Instalação
-
-**1. Clone o repositório e entre na pasta:**
 ```bash
 cd chatbot
 ```
 
-**2. Crie e ative um ambiente virtual:**
+Crie e ative um ambiente virtual:
+
 ```bash
 python -m venv .venv
+```
 
-# Windows
+No Windows:
+
+```bash
 .venv\Scripts\activate
+```
 
-# Linux/Mac
+No Linux ou macOS:
+
+```bash
 source .venv/bin/activate
 ```
 
-**3. Instale as dependências:**
+Instale as dependencias:
+
 ```bash
-pip install tensorflow nltk
+pip install -r requirements.txt
 ```
 
----
+Na primeira execucao, algumas bibliotecas podem baixar recursos adicionais, como dados do NLTK
+e o modelo do Sentence Transformers.
 
-## Como Usar
+## Como usar
 
-**Passo 1 — Treinar o modelo:**
+Para treinar ou atualizar o modelo:
+
 ```bash
 python treinar.py
 ```
 
-Você verá a acurácia evoluindo a cada epoch. Ao final, os arquivos `modelo.keras`, `palavras.pkl` e `classes.pkl` serão gerados.
+Para iniciar o chatbot:
 
-**Passo 2 — Iniciar o chatbot:**
 ```bash
 python chatbot.py
 ```
 
-Digite mensagens e o bot responderá. Para encerrar, digite `sair`.
+Para encerrar a conversa:
 
----
-
-## Como Adicionar Novas Intenções
-
-1. Abra o `intencoes.json`
-2. Adicione um novo bloco seguindo a estrutura existente, com `tag`, `padroes` e `respostas`
-3. Forneça **pelo menos 5 variações** de padrões para que o modelo aprenda bem
-4. Rode `treinar.py` novamente para atualizar o modelo
-5. Rode `chatbot.py` normalmente
-
-> Não é necessário alterar nenhum outro arquivo. O treino reconstrói o vocabulário e as classes automaticamente a partir do JSON.
-
-### Depurando respostas incorretas
-
-Se o bot não reconhecer bem uma intenção nova, adicione este print temporário no `chatbot.py` para inspecionar o que o modelo está prevendo:
-
-```python
-intencao, confianca = prever_intencao(texto)
-print(f"[DEBUG] Intenção: {intencao} | Confiança: {confianca:.2f}")
+```text
+sair
 ```
 
-- **Confiança baixa:** adicione mais variações de padrão no JSON e treine novamente.
-- **Intenção errada:** os padrões estão se confundindo com outra intenção — torne-os mais específicos e distintos.
+Exemplos de uso:
 
----
+```text
+Voce: oi
+Voce: adicionar tarefa estudar IA
+Voce: listar tarefas
+Voce: concluir tarefa
+Voce: buscar tarefas de programacao
+Voce: remover tarefa
+```
 
-## Detalhes Técnicos
+## Como adicionar novas intencoes
+
+1. Abra `chatbot/intencoes.json`.
+2. Adicione uma nova intencao com `tag`, `padroes` e, se necessario, `respostas`.
+3. Inclua varias formas diferentes de o usuario pedir a mesma coisa.
+4. Execute `python treinar.py` novamente.
+5. Execute `python chatbot.py`.
+
+Se a nova intencao precisar executar uma acao, tambem sera necessario criar uma funcao em
+`chatbot.py` e registra-la no dicionario `TASK_HANDLERS`.
+
+## Formato das tarefas
+
+As tarefas sao salvas em `tarefas.json` com este formato:
+
+```json
+{
+  "nome": "estudar python",
+  "feita": false,
+  "embedding": [0.046, 0.160, -0.243]
+}
+```
+
+Campos:
+
+- `nome`: descricao da tarefa.
+- `feita`: indica se a tarefa foi concluida.
+- `embedding`: vetor usado para busca semantica.
+
+## Detalhes tecnicos
 
 | Item | Detalhe |
 |---|---|
-| Framework ML | Keras (via TensorFlow) |
-| Linguagem | Python 3.10+ |
-| Pré-processamento | NLTK (tokenização + stemming RSLP para português) |
-| Representação do texto | Bag of Words (vetor binário) |
-| Tipo de rede | Feedforward (MLP) |
-| Classificação | Multiclasse com Softmax |
-| Serialização | `modelo.save()` para a rede; `pickle` para vocabulário e classes |
+| Linguagem | Python |
+| Interface | Terminal |
+| Modelo de intencao | Rede neural Keras/TensorFlow |
+| Pre-processamento | NLTK com tokenizacao e `RSLPStemmer` |
+| Representacao para intencoes | Bag of Words |
+| Busca semantica | Sentence Transformers |
+| Comparacao semantica | Similaridade de cosseno |
+| Persistencia | JSON e Pickle |
+| Arquivo de tarefas | `tarefas.json` |
+| Threshold de intencao | `0.7` |
+| Threshold semantico | `0.55` |
 
----
+Principais dependencias usadas:
 
-## Dependências
+- `tensorflow`
+- `keras`
+- `nltk`
+- `numpy`
+- `sentence-transformers`
+- `scikit-learn`
+- `torch`
+- `transformers`
 
-| Pacote | Versão recomendada | Função |
-|---|---|---|
-| `tensorflow` | 2.15+ | Framework de deep learning (inclui Keras) |
-| `nltk` | 3.8+ | Tokenização e stemming em português |
+## Pontos de atencao
 
-**Recursos do NLTK necessários** (baixados automaticamente ao rodar `treinar.py`):
-
-```python
-nltk.download('punkt')
-nltk.download('punkt_tab')
-nltk.download('rslp')
-```
+- O chatbot deve ser executado a partir da pasta `chatbot/`, pois os caminhos dos arquivos sao relativos.
+- O arquivo `tarefas.json` pode ficar grande porque salva os embeddings completos de cada tarefa.
+- Algumas funcoes de carregar e salvar tarefas aparecem tanto em `tasks.py` quanto em `chatbot.py`.
+- O `requirements.txt` contem algumas bibliotecas que nao sao usadas diretamente no fluxo principal atual.
+- Ao mudar `intencoes.json`, e necessario treinar novamente para atualizar `modelo.keras`, `palavras.pkl` e `classes.pkl`.
